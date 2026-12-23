@@ -1,0 +1,517 @@
+name: macOS build
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Hosted macOS runner (Intel can cross-build the ARM64 kernel)
+        type: choice
+        options:
+          - macos-latest
+          - macos-26-intel
+          - macos-26
+        default: macos-latest
+      device_repository:
+        description: Device repository as owner/name
+        required: true
+        default: UniXNU/UniXNU-sheng
+      device_ref:
+        description: Device repository ref
+        required: true
+        default: main
+      defconfig:
+        description: Defconfig name
+        required: true
+        default: sheng_defconfig
+      steps:
+        description: Steps to run
+        type: choice
+        options:
+          - kernel
+          - kernel payload
+          - kernel payload firmware
+          - kernel userdata
+          - kernel userdata payload
+        default: kernel userdata
+      ipsw_url:
+        description: IPSW URL (empty uses board.toml)
+        required: false
+        default: ""
+      pre_build:
+        description: Optional shell commands run in the UniXNU checkout before the kernel build
+        required: false
+        default: ""
+      post_build:
+        description: Optional checks using the completed kernel build and its real compile records
+        required: false
+        default: ""
+      trust_cache_url:
+        description: Trust cache bundle URL (optional)
+        required: false
+        default: ""
+      owner_trust_cache:
+        description: Treat the trust cache URL as an owner-signed bundle
+        type: boolean
+        default: false
+      data_seed_url:
+        description: Data seed URL (optional)
+        required: false
+        default: ""
+      grow_gib:
+        description: Grow the Data seed to this many GiB (optional)
+        required: false
+        default: ""
+      skip_setup:
+        description: Mark Setup as done in the Data seed
+        type: boolean
+        default: false
+      upload_userdata:
+        description: Upload the userdata image (large)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.device_repository }}
+          ref: ${{ inputs.device_ref }}
+          path: device
+          token: ${{ secrets.UNIXNU_DEVICE_TOKEN || github.token }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Materialize vendor chunk 1 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_00 }}
+          C1: ${{ secrets.ODIN_BIN_01 }}
+          C2: ${{ secrets.ODIN_BIN_02 }}
+          C3: ${{ secrets.ODIN_BIN_03 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" > /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 2 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_04 }}
+          C1: ${{ secrets.ODIN_BIN_05 }}
+          C2: ${{ secrets.ODIN_BIN_06 }}
+          C3: ${{ secrets.ODIN_BIN_07 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 3 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_08 }}
+          C1: ${{ secrets.ODIN_BIN_09 }}
+          C2: ${{ secrets.ODIN_BIN_10 }}
+          C3: ${{ secrets.ODIN_BIN_11 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 4 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_12 }}
+          C1: ${{ secrets.ODIN_BIN_13 }}
+          C2: ${{ secrets.ODIN_BIN_14 }}
+          C3: ${{ secrets.ODIN_BIN_15 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 5 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_16 }}
+          C1: ${{ secrets.ODIN_BIN_17 }}
+          C2: ${{ secrets.ODIN_BIN_18 }}
+          C3: ${{ secrets.ODIN_BIN_19 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 6 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_20 }}
+          C1: ${{ secrets.ODIN_BIN_21 }}
+          C2: ${{ secrets.ODIN_BIN_22 }}
+          C3: ${{ secrets.ODIN_BIN_23 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 7 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_24 }}
+          C1: ${{ secrets.ODIN_BIN_25 }}
+          C2: ${{ secrets.ODIN_BIN_26 }}
+          C3: ${{ secrets.ODIN_BIN_27 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 8 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_28 }}
+          C1: ${{ secrets.ODIN_BIN_29 }}
+          C2: ${{ secrets.ODIN_BIN_30 }}
+          C3: ${{ secrets.ODIN_BIN_31 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 9 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_32 }}
+          C1: ${{ secrets.ODIN_BIN_33 }}
+          C2: ${{ secrets.ODIN_BIN_34 }}
+          C3: ${{ secrets.ODIN_BIN_35 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 10 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_36 }}
+          C1: ${{ secrets.ODIN_BIN_37 }}
+          C2: ${{ secrets.ODIN_BIN_38 }}
+          C3: ${{ secrets.ODIN_BIN_39 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 11 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_40 }}
+          C1: ${{ secrets.ODIN_BIN_41 }}
+          C2: ${{ secrets.ODIN_BIN_42 }}
+          C3: ${{ secrets.ODIN_BIN_43 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 12 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_44 }}
+          C1: ${{ secrets.ODIN_BIN_45 }}
+          C2: ${{ secrets.ODIN_BIN_46 }}
+          C3: ${{ secrets.ODIN_BIN_47 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 13 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_48 }}
+          C1: ${{ secrets.ODIN_BIN_49 }}
+          C2: ${{ secrets.ODIN_BIN_50 }}
+          C3: ${{ secrets.ODIN_BIN_51 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 14 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_52 }}
+          C1: ${{ secrets.ODIN_BIN_53 }}
+          C2: ${{ secrets.ODIN_BIN_54 }}
+          C3: ${{ secrets.ODIN_BIN_55 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 15 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_56 }}
+          C1: ${{ secrets.ODIN_BIN_57 }}
+          C2: ${{ secrets.ODIN_BIN_58 }}
+          C3: ${{ secrets.ODIN_BIN_59 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 16 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_60 }}
+          C1: ${{ secrets.ODIN_BIN_61 }}
+          C2: ${{ secrets.ODIN_BIN_62 }}
+          C3: ${{ secrets.ODIN_BIN_63 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 17 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_64 }}
+          C1: ${{ secrets.ODIN_BIN_65 }}
+          C2: ${{ secrets.ODIN_BIN_66 }}
+          C3: ${{ secrets.ODIN_BIN_67 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 18 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_68 }}
+          C1: ${{ secrets.ODIN_BIN_69 }}
+          C2: ${{ secrets.ODIN_BIN_70 }}
+          C3: ${{ secrets.ODIN_BIN_71 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 19 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_72 }}
+          C1: ${{ secrets.ODIN_BIN_73 }}
+          C2: ${{ secrets.ODIN_BIN_74 }}
+          C3: ${{ secrets.ODIN_BIN_75 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 20 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_76 }}
+          C1: ${{ secrets.ODIN_BIN_77 }}
+          C2: ${{ secrets.ODIN_BIN_78 }}
+          C3: ${{ secrets.ODIN_BIN_79 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2""$C3" >> /tmp/odin-vendor.b64
+      - name: Materialize vendor chunk 21 of 21
+        env:
+          C0: ${{ secrets.ODIN_BIN_80 }}
+          C1: ${{ secrets.ODIN_BIN_81 }}
+          C2: ${{ secrets.ODIN_BIN_82 }}
+        run: |
+          printf '%s' "$C0""$C1""$C2" >> /tmp/odin-vendor.b64
+      - name: Decode and verify private odin vendor firmware inputs
+        run: |
+          python3 - <<'PY'
+          import os,base64,lzma,hashlib,tarfile,io
+          from pathlib import Path
+          blob=base64.b64decode(Path('/tmp/odin-vendor.b64').read_bytes())
+          assert hashlib.sha256(blob).hexdigest()=='8163780294b607c7310d762aef9a37cc554126150d7033b70326deacf38e4e80'
+          tgz=lzma.decompress(blob)
+          dest=Path('/tmp/odin-vendor'); dest.mkdir(exist_ok=True)
+          with tarfile.open(fileobj=io.BytesIO(tgz),mode='r:gz') as t: t.extractall(dest)
+          b=dest/'Binaries/odin'; files=list(b.rglob('*'))
+          mh=hashlib.sha256((b/'manifest.json').read_bytes()).hexdigest()
+          assert mh=='0d1013d17abc65eb73e98b02f30fa732eb015814424350965fca6a40a6ba7fba', mh
+          print('materialized vendor inputs: files',sum(1 for p in files if p.is_file()),'manifest',mh)
+          PY
+
+      - uses: actions/checkout@v4
+        if: contains(inputs.steps, 'firmware')
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: 66421cb7bb5694843aec8de1ca3d1de4c20cca38
+          path: uefi-odin
+          submodules: recursive
+
+      - name: Build odin UEFI firmware experiment
+        if: contains(inputs.steps, 'firmware')
+        run: |
+          set -euxo pipefail
+          git clone --quiet https://github.com/qine233/muuefi-odin.git /tmp/muuefi-odin
+          git -C /tmp/muuefi-odin checkout --quiet be458d2b4a5d
+          git clone --quiet --depth 1 https://github.com/UniXNU/UniXNU.git /tmp/unixnu-main
+          git clone --quiet --depth 1 https://github.com/UniXNU/DarwinBoot.git /tmp/darwinboot
+          cp -a /tmp/unixnu-main/package/UniXNUPkg uefi-odin/UniXNUPkg
+          cp -a /tmp/darwinboot/DarwinBootPkg uefi-odin/DarwinBootPkg
+          mkdir -p uefi-odin/Platforms/Xiaomi uefi-odin/Silicium-ACPI/Platforms/Xiaomi
+          cp -r /tmp/muuefi-odin/Platforms/Xiaomi/odinPkg uefi-odin/Platforms/Xiaomi/
+          cp -r /tmp/muuefi-odin/ACPI/Platforms/Xiaomi/odin uefi-odin/Silicium-ACPI/Platforms/Xiaomi/
+          cp -r /tmp/muuefi-odin/BootShim/. uefi-odin/BootShim/
+          cp -r /tmp/muuefi-odin/Resources/. uefi-odin/Resources/
+          mkdir -p uefi-odin/Binaries/odin
+          cp -r /tmp/odin-vendor/Binaries/odin/. uefi-odin/Binaries/odin/
+          LLVM_BIN="$(brew --prefix llvm@20)"
+          LLD_BIN="$(brew --prefix lld@20 2>/dev/null || true)"
+          if [ ! -x "$LLD_BIN/bin/lld-link" ]; then
+            brew install lld@20
+            LLD_BIN="$(brew --prefix lld@20)"
+          fi
+          brew install cmake ninja unifdef mtools dtc
+          export PATH="$LLVM_BIN/bin:$LLD_BIN/bin:$PATH"
+          mkdir -p out/odin/uefi-odin
+          cp -a /tmp/muuefi-odin/. out/odin/uefi-odin/
+          UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin"
+
+      - name: Upload odin UEFI firmware
+        if: contains(inputs.steps, 'firmware')
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-uefi-firmware
+          path: |
+            uefi-odin/Build/odinPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
+            uefi-odin/Build/odinPkg/DEBUG_CLANGPDB/FV/**/*
+          if-no-files-found: error
+
+      - name: Decode private odin vendor base DTB
+        if: contains(inputs.defconfig, 'odin_modern_defconfig')
+        env:
+          DTB0: ${{ secrets.ODIN_DTB_00 }}
+          DTB1: ${{ secrets.ODIN_DTB_01 }}
+        run: |
+          python3 - <<'PY'
+          import os,base64,lzma,hashlib
+          from pathlib import Path
+          x=lzma.decompress(base64.b64decode(os.environ['DTB0']+os.environ['DTB1']))
+          assert hashlib.sha256(x).hexdigest()=='48cc079cdf347a7281a9c819f3857f4a1e46e9e7155715faece78736460d2696'
+          Path('/tmp/odin-vendor-base.dtb').write_bytes(x)
+          print('vendor base DTB ready:',len(x),hashlib.sha256(x).hexdigest())
+          PY
+
+      - name: Report the runner toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcode-select -p
+          xcrun --sdk iphoneos --find mig || echo 'mig not found for iphoneos'
+
+      - name: Install host tools
+        run: |
+          LLVM_BIN="$(brew --prefix llvm@20)"
+          LLD_BIN="$(brew --prefix lld@20 2>/dev/null || true)"
+          if [ ! -x "$LLD_BIN/bin/lld-link" ]; then
+            brew install lld@20
+            LLD_BIN="$(brew --prefix lld@20)"
+          fi
+          brew install cmake ninja unifdef mtools dtc
+          echo "$LLVM_BIN/bin" >> "$GITHUB_PATH"
+          echo "$LLD_BIN/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the host tools
+        run: |
+          for tool in git make clang cmake ninja unifdef mtools dtc xcodebuild; do
+            printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
+          done
+
+      - name: Select the device
+        run: |
+          ./unixnu defconfig "${{ inputs.defconfig }}" -D "$GITHUB_WORKSPACE/device"
+          ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread \
+                          corecrypto-2023 IOStorageFamily -D "$GITHUB_WORKSPACE/device"
+
+      - name: Prepare inputs
+        env:
+          TRUST_CACHE_URL: ${{ inputs.trust_cache_url }}
+          DATA_SEED_URL: ${{ inputs.data_seed_url }}
+          GROW_GIB: ${{ inputs.grow_gib }}
+          SKIP_SETUP: ${{ inputs.skip_setup }}
+        run: |
+          if [ -n "$TRUST_CACHE_URL" ]; then
+            curl -fL "$TRUST_CACHE_URL" -o "$RUNNER_TEMP/trustcache"
+          fi
+          if [ -n "$DATA_SEED_URL" ]; then
+            curl -fL "$DATA_SEED_URL" -o "$RUNNER_TEMP/data.dbr"
+            if [ -n "$GROW_GIB" ]; then
+              python3 scripts/seed-data-grow.py --gib "$GROW_GIB" "$RUNNER_TEMP/data.dbr" "$RUNNER_TEMP/data-grow.dbr"
+              mv "$RUNNER_TEMP/data-grow.dbr" "$RUNNER_TEMP/data.dbr"
+            fi
+          elif [ -n "$GROW_GIB" ]; then
+            echo "grow_gib needs data_seed_url" >&2
+            exit 1
+          fi
+          if [ "$SKIP_SETUP" = "true" ] && [ ! -f "$RUNNER_TEMP/data.dbr" ]; then
+            echo "skip_setup needs data_seed_url" >&2
+            exit 1
+          fi
+
+      - name: Run pre-build steps
+        if: inputs.pre_build != ''
+        env:
+          PRE_BUILD: ${{ inputs.pre_build }}
+          DEVICE_DIR: ${{ github.workspace }}/device
+        run: bash -euo pipefail -c "$PRE_BUILD"
+
+      - name: Build kernel
+        env:
+          IPSW_URL: ${{ inputs.ipsw_url }}
+        run: |
+          args=()
+          if [ -n "$IPSW_URL" ]; then args+=(--ipsw "$IPSW_URL"); fi
+          ./unixnu build kernel "${args[@]}"
+
+      - name: Stage odin built kernel for payload
+        if: contains(inputs.steps, 'payload')
+        run: |
+          mkdir -p out/odin/kernel
+          cp out/odin/tree/build/xnu-12377.121.6/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 out/odin/kernel/kernel.macho
+
+      - name: Build userdata
+        if: contains(inputs.steps, 'userdata')
+        env:
+          IPSW_URL: ${{ inputs.ipsw_url }}
+        run: |
+          args=()
+          if [ -n "$IPSW_URL" ]; then args+=(--ipsw "$IPSW_URL"); fi
+          ./unixnu build userdata "${args[@]}"
+
+      - name: Build payload
+        if: contains(inputs.steps, 'payload')
+        env:
+          UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          SKIP_SETUP: ${{ inputs.skip_setup }}
+          OWNER_TRUST_CACHE: ${{ inputs.owner_trust_cache }}
+        run: |
+          args=()
+          if [ -f "$RUNNER_TEMP/trustcache" ]; then
+            if [ "$OWNER_TRUST_CACHE" = "true" ]; then
+              args+=(--owner-trust-cache "$RUNNER_TEMP/trustcache")
+            else
+              args+=(--trust-cache "$RUNNER_TEMP/trustcache")
+            fi
+          fi
+          if [ -f "$RUNNER_TEMP/data.dbr" ]; then args+=(--data-ramdisk "$RUNNER_TEMP/data.dbr"); fi
+          if [ -n "$UNIQUE_CHIP_ID" ]; then args+=(--unique-chip-id "$UNIQUE_CHIP_ID"); fi
+          if [ "$SKIP_SETUP" = "true" ]; then args+=(--skip-setup); fi
+          ./unixnu build payload "${args[@]}"
+
+      - name: Upload kernel and payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-${{ inputs.defconfig }}
+          path: |
+            out/*/kernel/**
+            out/*/payload/**
+            out/*/logs/**
+            out/*/tree/build/xnu-*/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Run checks against the completed kernel build
+        if: inputs.post_build != ''
+        env:
+          POST_BUILD: ${{ inputs.post_build }}
+          DEVICE_DIR: ${{ github.workspace }}/device
+        run: bash -euo pipefail -c "$POST_BUILD"
+
+      - name: Retain post-build check evidence
+        if: always() && inputs.post_build != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-post-build-checks-${{ inputs.defconfig }}
+          path: out/*/logs/**
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          # The failing step shows only the last lines of its log; with parallel make the first error is earlier.
+          for log in out/*/logs/*.log; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -n -B3 -A12 -E '(error|fatal error):|\*\*\* \[' "$log" | head -400 || true
+          done
+
+      - name: Upload logs of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-logs-${{ inputs.defconfig }}
+          path: out/*/logs/**
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload userdata
+        if: inputs.upload_userdata && contains(inputs.steps, 'userdata')
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-userdata-${{ inputs.defconfig }}
+          path: out/*/userdata/**
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove proprietary inputs
+        if: always()
+        run: |
+          rm -rf out/ipsw out/feeds device/.cache/firmware out/*/tree/.cache/firmware
+          rm -f "$RUNNER_TEMP/trustcache" "$RUNNER_TEMP/data.dbr" "$RUNNER_TEMP/data-grow.dbr"

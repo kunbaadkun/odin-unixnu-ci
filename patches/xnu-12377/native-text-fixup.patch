@@ -1,0 +1,540 @@
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -83,6 +83,7 @@
+ #include <stdbool.h>
+ #include <stdatomic.h>
+ #include <libkern/amfi/amfi.h>
++#include <pexpert/device_tree.h>
+ 
+ extern void Debugger(const char *message);
+ 
+@@ -5996,6 +5997,473 @@
+ 	return validated;
+ }
+ 
++/*
++ * Fixups of signed file text, each <file name>,<file offset>,<original>,<replacement> (offset in hex, byte strings in
++ * hex, at most 16 bytes): the NUL-separated entries of the device tree's /chosen/text-fixups, then the boot arguments
++ * text-fixup0..7. A page is changed only after it passed signature validation and only when the original bytes match,
++ * so a different file or build is left alone.
++ */
++#define CS_TEXT_FIXUP_MAX 32
++#define CS_TEXT_FIXUP_BYTES 16
++struct cs_text_fixup {
++	char            name[64];
++	uint64_t        offset;
++	uint8_t         original[CS_TEXT_FIXUP_BYTES];
++	uint8_t         replacement[CS_TEXT_FIXUP_BYTES];
++	uint32_t        length;
++};
++static TUNABLE_STR(cs_text_fixup_arg0, 160, "text-fixup0", "");
++static TUNABLE_STR(cs_text_fixup_arg1, 160, "text-fixup1", "");
++static TUNABLE_STR(cs_text_fixup_arg2, 160, "text-fixup2", "");
++static TUNABLE_STR(cs_text_fixup_arg3, 160, "text-fixup3", "");
++static TUNABLE_STR(cs_text_fixup_arg4, 160, "text-fixup4", "");
++static TUNABLE_STR(cs_text_fixup_arg5, 160, "text-fixup5", "");
++static TUNABLE_STR(cs_text_fixup_arg6, 160, "text-fixup6", "");
++static TUNABLE_STR(cs_text_fixup_arg7, 160, "text-fixup7", "");
++static struct cs_text_fixup cs_text_fixups[CS_TEXT_FIXUP_MAX];
++static uint32_t cs_text_fixup_count;
++uint32_t cs_text_fixup_parsed;
++uint32_t cs_text_fixup_applied;
++
++static int
++cs_text_fixup_hex(char c)
++{
++	if (c >= '0' && c <= '9') {
++		return c - '0';
++	}
++	if (c >= 'a' && c <= 'f') {
++		return c - 'a' + 10;
++	}
++	if (c >= 'A' && c <= 'F') {
++		return c - 'A' + 10;
++	}
++	return -1;
++}
++
++/* Hex bytes up to the next ',' or the end; returns the count or 0 on a malformed field. */
++static uint32_t
++cs_text_fixup_bytes(const char **cursor, uint8_t *out)
++{
++	const char *s = *cursor;
++	uint32_t n = 0;
++	while (*s && *s != ',') {
++		int hi = cs_text_fixup_hex(s[0]), lo = s[1] ? cs_text_fixup_hex(s[1]) : -1;
++		if (hi < 0 || lo < 0 || n == CS_TEXT_FIXUP_BYTES) {
++			return 0;
++		}
++		out[n++] = (uint8_t)(hi << 4 | lo);
++		s += 2;
++	}
++	*cursor = *s ? s + 1 : s;
++	return n;
++}
++
++static bool
++cs_text_fixup_parse(const char *arg, struct cs_text_fixup *f)
++{
++	const char *comma = strchr(arg, ',');
++	if (comma == NULL || comma == arg || (size_t)(comma - arg) >= sizeof(f->name)) {
++		return false;
++	}
++	strlcpy(f->name, arg, (size_t)(comma - arg) + 1);
++	const char *s = comma + 1;
++	f->offset = 0;
++	for (; *s && *s != ','; s++) {
++		int v = cs_text_fixup_hex(*s);
++		if (v < 0) {
++			return false;
++		}
++		f->offset = f->offset << 4 | (uint64_t)v;
++	}
++	if (*s++ != ',') {
++		return false;
++	}
++	uint32_t n = cs_text_fixup_bytes(&s, f->original);
++	if (n == 0 || cs_text_fixup_bytes(&s, f->replacement) != n || *s) {
++		return false;
++	}
++	/* One page holds the whole fixup, so a single validated page carries it. */
++	if ((f->offset & PAGE_MASK) + n > PAGE_SIZE) {
++		return false;
++	}
++	f->length = n;
++	return true;
++}
++
++/* Explicit diagnostic profile. The ordinary32-entry table above is unchanged. */
++#ifndef XNU_IOS27_TEXT_FIXUPS
++#define XNU_IOS27_TEXT_FIXUPS 0
++#endif
++#if XNU_IOS27_TEXT_FIXUPS != 0 && XNU_IOS27_TEXT_FIXUPS != 1
++#error XNU_IOS27_TEXT_FIXUPS must be0or1
++#endif
++#if XNU_IOS27_TEXT_FIXUPS
++#define CS_IOS27_TEXT_FIXUP_MAX 1048576
++#define CS_IOS27_TEXT_FILE_MAX 512
++static struct cs_text_fixup cs_ios27_text_fixups[CS_IOS27_TEXT_FIXUP_MAX];
++static struct { uint32_t first, end; } cs_ios27_text_files[CS_IOS27_TEXT_FILE_MAX];
++static uint32_t cs_ios27_text_file_count;
++uint32_t cs_ios27_text_fixup_parsed;
++uint32_t cs_ios27_text_fixup_applied;
++uint32_t cs_ios27_text_fixup_rejected;
++uint32_t cs_ios27_text_fixup_mismatched_pages;
++uint64_t cs_ios27_text_fixup_page_lookups;
++uint64_t cs_ios27_text_fixup_lookup_steps;
++
++static bool
++cs_ios27_text_fixup_parse(const char *arg, struct cs_text_fixup *f)
++{
++	const char *s = arg;
++	uint32_t n = 0;
++	memset(f, 0, sizeof(*f));
++	for (; *s && *s != ','; s++) {
++		if (!( (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
++		    (*s >= '0' && *s <= '9') || *s == '_' || *s == '-' || *s == '.') ||
++		    n + 1 >= sizeof(f->name)) {
++			return false;
++		}
++		f->name[n++] = *s;
++	}
++	if (!n || *s != ',') {
++		return false;
++	}
++	s++;
++	uint32_t digits = 0;
++	for (; *s && *s != ','; s++) {
++		int v = cs_text_fixup_hex(*s);
++		if (v < 0 || ++digits > 16 || f->offset > (UINT64_MAX - (uint64_t)v) / 16) {
++			return false;
++		}
++		f->offset = f->offset * 16 + (uint64_t)v;
++	}
++	if (!digits || *s != ',') {
++		return false;
++	}
++	s++;
++	/* Exactly two remaining fields: the legacy byte parser also accepts a
++	 * trailing comma, which this profile must reject. */
++	const char *comma = strchr(s, ',');
++	if (comma == NULL || strchr(comma + 1, ',') != NULL) {
++		return false;
++	}
++	n = cs_text_fixup_bytes(&s, f->original);
++	if (!n || cs_text_fixup_bytes(&s, f->replacement) != n || *s ||
++	    f->offset > UINT64_MAX - n || (f->offset & PAGE_MASK) + n > PAGE_SIZE) {
++		return false;
++	}
++	f->length = n;
++	return true;
++}
++
++static void
++cs_ios27_text_fixup_init(void)
++{
++	DTEntry chosen;
++	void const *table;
++	unsigned int size;
++	uint32_t parsed = 0, files = 0;
++	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "text-fixups-ios27", &table, &size) != kSuccess) {
++		return;
++	}
++	if (table == NULL || !size || size > CS_IOS27_TEXT_FIXUP_MAX * 160u) {
++		goto reject;
++	}
++	const char *s = table, *end = s + size;
++	while (s < end) {
++		char entry[160];
++		size_t length = strnlen(s, (size_t)(end - s));
++		if (!length || length == (size_t)(end - s) || length >= sizeof(entry) || parsed == CS_IOS27_TEXT_FIXUP_MAX) {
++			goto reject;
++		}
++		strlcpy(entry, s, length + 1);
++		struct cs_text_fixup *f = &cs_ios27_text_fixups[parsed];
++		if (!cs_ios27_text_fixup_parse(entry, f)) {
++			goto reject;
++		}
++		int order = parsed ? strcmp(cs_ios27_text_fixups[parsed - 1].name, f->name) : -1;
++		if (order > 0 || (parsed && order == 0 &&
++		    cs_ios27_text_fixups[parsed - 1].offset + cs_ios27_text_fixups[parsed - 1].length > f->offset)) {
++			goto reject;
++		}
++		if (!parsed || order != 0) {
++			if (files == CS_IOS27_TEXT_FILE_MAX) {
++				goto reject;
++			}
++			if (files) {
++				cs_ios27_text_files[files - 1].end = parsed;
++			}
++			cs_ios27_text_files[files++].first = parsed;
++		}
++		/* Keep both mechanisms deterministic: a large table may not overlap
++		 * any already accepted legacy/boot-argument entry. */
++		for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++			const struct cs_text_fixup *old = &cs_text_fixups[i];
++			if (old->offset > UINT64_MAX - old->length ||
++			    (!strcmp(old->name, f->name) && old->offset < f->offset + f->length && f->offset < old->offset + old->length)) {
++				goto reject;
++			}
++		}
++		parsed++;
++		s += length + 1;
++	}
++	if (files) {
++		cs_ios27_text_files[files - 1].end = parsed;
++	}
++	/* Publish only a complete valid sorted table; partial arrays stay inert. */
++	cs_ios27_text_file_count = files;
++	cs_ios27_text_fixup_parsed = parsed;
++	return;
++reject:
++	cs_ios27_text_file_count = 0;
++	cs_ios27_text_fixup_parsed = 0;
++	cs_ios27_text_fixup_rejected++;
++	printf("text-fixups-ios27: entire table rejected\n");
++}
++
++static uint32_t
++cs_ios27_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *kva)
++{
++	uint32_t written = 0, steps = 0;
++	if (!cs_ios27_text_fixup_parsed || vp == NULLVP || vp->v_name == NULL || kva == NULL ||
++	    (page_offset & PAGE_MASK) || page_offset > UINT64_MAX - PAGE_SIZE) {
++		return 0;
++	}
++	os_atomic_inc(&cs_ios27_text_fixup_page_lookups, relaxed);
++	uint32_t lo = 0, hi = cs_ios27_text_file_count;
++	while (lo < hi) {
++		uint32_t mid = lo + (hi - lo) / 2;
++		steps++;
++		if (strcmp(cs_ios27_text_fixups[cs_ios27_text_files[mid].first].name, vp->v_name) < 0) {
++			lo = mid + 1;
++		} else {
++			hi = mid;
++		}
++	}
++	if (lo == cs_ios27_text_file_count || strcmp(cs_ios27_text_fixups[cs_ios27_text_files[lo].first].name, vp->v_name)) {
++		goto out;
++	}
++	uint32_t limit = cs_ios27_text_files[lo].end;
++	lo = cs_ios27_text_files[lo].first;
++	hi = limit;
++	while (lo < hi) {
++		uint32_t mid = lo + (hi - lo) / 2;
++		steps++;
++		if (cs_ios27_text_fixups[mid].offset < page_offset) {
++			lo = mid + 1;
++		} else {
++			hi = mid;
++		}
++	}
++	uint32_t first = lo;
++	/* No new-profile mutation until every descriptor on this page matches. */
++	for (; lo < limit && cs_ios27_text_fixups[lo].offset < page_offset + PAGE_SIZE; lo++) {
++		const struct cs_text_fixup *f = &cs_ios27_text_fixups[lo];
++		if (f->offset + f->length > page_offset + PAGE_SIZE ||
++		    memcmp((uint8_t *)kva + (f->offset - page_offset), f->original, f->length)) {
++			os_atomic_inc(&cs_ios27_text_fixup_mismatched_pages, relaxed);
++			goto out;
++		}
++	}
++	for (uint32_t i = first; i < lo; i++) {
++		const struct cs_text_fixup *f = &cs_ios27_text_fixups[i];
++		memcpy((uint8_t *)kva + (f->offset - page_offset), f->replacement, f->length);
++		written++;
++		if (os_atomic_inc(&cs_ios27_text_fixup_applied, relaxed) <= 16) {
++			printf("text-fixup-ios27: %s+0x%llx (%u bytes) applied\n", f->name, f->offset, f->length);
++		}
++	}
++out:
++	os_atomic_add(&cs_ios27_text_fixup_lookup_steps, steps, relaxed);
++	return written;
++}
++#endif /* XNU_IOS27_TEXT_FIXUPS */
++
++static void
++cs_text_fixup_init(void)
++{
++	DTEntry chosen;
++	void const *table;
++	unsigned int size;
++	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) == kSuccess &&
++	    SecureDTGetProperty(chosen, "text-fixups", &table, &size) == kSuccess) {
++		const char *s = table, *end = s + size;
++		for (int i = 0; s < end && *s; i++) {
++			char entry[160];
++			size_t length = strnlen(s, (size_t)(end - s));
++			if (length < sizeof(entry) && cs_text_fixup_count < CS_TEXT_FIXUP_MAX) {
++				strlcpy(entry, s, length + 1);
++				if (cs_text_fixup_parse(entry, &cs_text_fixups[cs_text_fixup_count])) {
++					cs_text_fixup_count++;
++				} else {
++					printf("text-fixups[%d]: malformed, ignored\n", i);
++				}
++			} else {
++				printf("text-fixups[%d]: too long or table full, ignored\n", i);
++			}
++			s += length + 1;
++		}
++	}
++	const char *args[] = {
++		cs_text_fixup_arg0, cs_text_fixup_arg1, cs_text_fixup_arg2, cs_text_fixup_arg3,
++		cs_text_fixup_arg4, cs_text_fixup_arg5, cs_text_fixup_arg6, cs_text_fixup_arg7,
++	};
++	for (int i = 0; i < (int)(sizeof(args) / sizeof(args[0])); i++) {
++		if (args[i][0] == '\0' || cs_text_fixup_count == CS_TEXT_FIXUP_MAX) {
++			continue;
++		}
++		if (cs_text_fixup_parse(args[i], &cs_text_fixups[cs_text_fixup_count])) {
++			cs_text_fixup_count++;
++		} else {
++			printf("text-fixup%d: malformed, ignored\n", i);
++		}
++	}
++	cs_text_fixup_parsed = cs_text_fixup_count;
++#if XNU_IOS27_TEXT_FIXUPS
++	cs_ios27_text_fixup_init();
++#endif
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, cs_text_fixup_init);
++
++/*
++ * Applies the fixups that fall in this validated page of vp. kva is a writable kernel address of the page. Returns the
++ * number of fixups written, so the caller makes the instruction cache coherent.
++ */
++uint32_t
++cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *kva)
++{
++	uint32_t written = 0;
++	for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++		const struct cs_text_fixup *f = &cs_text_fixups[i];
++		if (f->offset < page_offset || f->offset + f->length > page_offset + PAGE_SIZE) {
++			continue;
++		}
++		if (vp == NULLVP || vp->v_name == NULL || strcmp(vp->v_name, f->name) != 0) {
++			continue;
++		}
++		uint8_t *at = (uint8_t *)kva + (f->offset - page_offset);
++		if (memcmp(at, f->original, f->length) != 0) {
++			continue;
++		}
++		memcpy(at, f->replacement, f->length);
++		written++;
++		if (os_atomic_inc(&cs_text_fixup_applied, relaxed) <= 16) {
++			printf("text-fixup: %s+0x%llx (%u bytes) applied\n", f->name, f->offset, f->length);
++		}
++	}
++#if XNU_IOS27_TEXT_FIXUPS
++	written += cs_ios27_text_fixup_page(vp, page_offset, kva);
++#endif
++	return written;
++}
++
++/* Work only on the loader's private read buffer, never on a pager page.
++ * UBC may already contain translated text from an earlier execution. Restore
++ * only exact admitted replacement bytes in this copy; cs_validate_range still
++ * verifies its complete original signature, including every non-target byte.
++ */
++uint32_t cs_text_fixup_restored_ranges;
++uint64_t cs_text_fixup_restored_records;
++
++static int
++cs_text_fixup_restore_one(const struct cs_text_fixup *f, memory_object_offset_t offset,
++    uint8_t *data, size_t size, bool write)
++{
++	if (f->length > CS_TEXT_FIXUP_BYTES || f->offset > UINT64_MAX - f->length) {
++		return -1;
++	}
++	if (f->offset >= offset + size || f->offset + f->length <= offset) {
++		return 0;
++	}
++	if (f->offset < offset || f->offset + f->length > offset + size) {
++		return -1;
++	}
++	uint8_t *at = data + (f->offset - offset);
++	if (memcmp(at, f->original, f->length) == 0) {
++		return 0;
++	}
++	if (memcmp(at, f->replacement, f->length) != 0) {
++		return -1;
++	}
++	if (write) {
++		memcpy(at, f->original, f->length);
++	}
++	return 1;
++}
++
++uint32_t
++cs_text_fixup_restore_range(struct vnode *vp, memory_object_offset_t offset, void *data, size_t size)
++{
++	uint32_t first = 0, limit = 0, restored = 0;
++	if (vp == NULLVP || vp->v_name == NULL || data == NULL || size == 0 || offset > UINT64_MAX - size) {
++		return 0;
++	}
++#if XNU_IOS27_TEXT_FIXUPS
++	/* Find only this file's intersecting descriptor interval. */
++	uint32_t lo = 0, hi = cs_ios27_text_file_count;
++	while (lo < hi) {
++		uint32_t mid = lo + (hi - lo) / 2;
++		if (strcmp(cs_ios27_text_fixups[cs_ios27_text_files[mid].first].name, vp->v_name) < 0) {
++			lo = mid + 1;
++		} else {
++			hi = mid;
++		}
++	}
++	if (lo < cs_ios27_text_file_count && !strcmp(cs_ios27_text_fixups[cs_ios27_text_files[lo].first].name, vp->v_name)) {
++		uint32_t file_first = cs_ios27_text_files[lo].first;
++		limit = cs_ios27_text_files[lo].end;
++		lo = file_first;
++		hi = limit;
++		while (lo < hi) {
++			uint32_t mid = lo + (hi - lo) / 2;
++			if (cs_ios27_text_fixups[mid].offset < offset) {
++				lo = mid + 1;
++			} else {
++				hi = mid;
++			}
++		}
++		first = lo;
++		if (first > file_first && cs_ios27_text_fixups[first - 1].offset + cs_ios27_text_fixups[first - 1].length > offset) {
++			first--;
++		}
++		lo = first;
++		while (lo < limit && cs_ios27_text_fixups[lo].offset < offset + size) {
++			lo++;
++		}
++		limit = lo;
++	}
++#endif
++	/* Preflight the whole copy before restoring any target. Unknown or partial
++	 * target bytes stay untouched and therefore fail ordinary signature checks. */
++	for (unsigned int pass = 0; pass != 2; pass++) {
++		for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++			const struct cs_text_fixup *f = &cs_text_fixups[i];
++			if (!strcmp(f->name, vp->v_name)) {
++				int result = cs_text_fixup_restore_one(f, offset, data, size, pass != 0);
++				if (result < 0) { return 0; }
++				if (pass) { restored += (uint32_t)result; }
++			}
++		}
++#if XNU_IOS27_TEXT_FIXUPS
++		for (uint32_t i = first; i < limit; i++) {
++			int result = cs_text_fixup_restore_one(&cs_ios27_text_fixups[i], offset, data, size, pass != 0);
++			if (result < 0) { return 0; }
++			if (pass) { restored += (uint32_t)result; }
++		}
++#else
++		(void)first;
++		(void)limit;
++#endif
++	}
++	if (restored) {
++		os_atomic_add(&cs_text_fixup_restored_records, restored, relaxed);
++		if (os_atomic_inc(&cs_text_fixup_restored_ranges, relaxed) <= 16) {
++			printf("text-fixup: %s private loader copy restored %u records before signature validation\n", vp->v_name, restored);
++		}
++	}
++	return restored;
++}
++
+ boolean_t
+ cs_validate_range(
+ 	struct vnode    *vp,
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -106,6 +106,9 @@
+ #include <vm/memory_object.h>
+ #include <vm/vm_purgeable_internal.h>   /* Needed by some vm_page.h macros */
+ #include <vm/vm_shared_region.h>
++#if __arm64__
++#include <arm/caches_internal.h>
++#endif
+ #include <vm/vm_page_internal.h>
+ #include <vm/vm_map_lock_internal.h>
+ #include <vm/vm_lock_contention.h>
+@@ -8949,6 +8952,14 @@
+ 	page->vmp_cs_tainted |= tainted;
+ 	page->vmp_cs_nx |= nx;
+ 
++#if __arm64__
++	/* Boot-argument fixups of signed text land after validation, through the physical aperture, before any mapping. */
++	if (validated == VMP_CS_ALL_TRUE && tainted == VMP_CS_ALL_FALSE &&
++	    cs_text_fixup_page(vnode, mo_offset, (void *)phystokv((pmap_paddr_t)VM_PAGE_GET_PHYS_PAGE(page) << PAGE_SHIFT)) != 0) {
++		cache_sync_page(VM_PAGE_GET_PHYS_PAGE(page));
++	}
++#endif
++
+ #if CHECK_CS_VALIDATION_BITMAP
+ 	if (page->vmp_cs_validated == VMP_CS_ALL_TRUE &&
+ 	    page->vmp_cs_tainted == VMP_CS_ALL_FALSE) {
+--- a/osfmk/vm/vm_protos.h
++++ b/osfmk/vm/vm_protos.h
+@@ -285,6 +285,8 @@
+     const void *data,
+     vm_size_t size,
+     unsigned *result);
++extern uint32_t cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *kva);
++extern uint32_t cs_text_fixup_restore_range(struct vnode *vp, memory_object_offset_t offset, void *data, size_t size);
+ extern void cs_validate_page(
+ 	struct vnode *vp,
+ 	memory_object_t pager,
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -1404,6 +1404,15 @@ parse_machfile(
+ 		}
+ 	}
+ 
++#if __arm64__
++	/* addr is a private kalloc/vn_rdwr copy, not the shared UBC pager page.
++	 * A prior execution may have translated the cached text. Reconstruct only
++	 * those exact admitted bytes before parsing and ordinary signature checks.
++	 * The executable mapping and its cached translated instructions stay intact.
++	 */
++	cs_text_fixup_restore_range(vp, (memory_object_offset_t)file_offset, addr, alloc_size);
++#endif
++
+ 	/*
+ 	 *  Scan through the commands, processing each one as necessary.
+ 	 *  We parse in three passes through the headers:
