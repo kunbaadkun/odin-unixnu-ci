@@ -310,10 +310,15 @@ jobs:
           LLVM_BIN="$(brew --prefix llvm@20)"
           LLD_BIN="$(brew --prefix lld@20 2>/dev/null || true)"
           if [ ! -x "$LLD_BIN/bin/lld-link" ]; then
-            brew install lld@20
+            brew install --ignore-dependencies lld@20
             LLD_BIN="$(brew --prefix lld@20)"
           fi
-          brew install cmake ninja unifdef mtools dtc
+          brew install cmake ninja unifdef dtc
+          if ! command -v mformat >/dev/null 2>&1; then
+            curl --retry 5 --retry-all-errors -fsSL --max-time 120 -o /tmp/mtools.tar.gz https://mirrors.kernel.org/gnu/mtools/mtools-4.0.50.tar.gz
+            tar -xzf /tmp/mtools.tar.gz -C /tmp
+            (cd /tmp/mtools-4.0.50 && LIBS=-liconv ./configure --without-x && make -j"$(sysctl -n hw.ncpu)" && make install)
+          fi
           export PATH="$LLVM_BIN/bin:$LLD_BIN/bin:$PATH"
           mkdir -p out/odin/uefi-odin
           cp -a /tmp/muuefi-odin/. out/odin/uefi-odin/
@@ -357,10 +362,15 @@ jobs:
           LLVM_BIN="$(brew --prefix llvm@20)"
           LLD_BIN="$(brew --prefix lld@20 2>/dev/null || true)"
           if [ ! -x "$LLD_BIN/bin/lld-link" ]; then
-            brew install lld@20
+            brew install --ignore-dependencies lld@20
             LLD_BIN="$(brew --prefix lld@20)"
           fi
-          brew install cmake ninja unifdef mtools dtc
+          brew install cmake ninja unifdef dtc
+          if ! command -v mformat >/dev/null 2>&1; then
+            curl --retry 5 --retry-all-errors -fsSL --max-time 120 -o /tmp/mtools.tar.gz https://mirrors.kernel.org/gnu/mtools/mtools-4.0.50.tar.gz
+            tar -xzf /tmp/mtools.tar.gz -C /tmp
+            (cd /tmp/mtools-4.0.50 && LIBS=-liconv ./configure --without-x && make -j"$(sysctl -n hw.ncpu)" && make install)
+          fi
           echo "$LLVM_BIN/bin" >> "$GITHUB_PATH"
           echo "$LLD_BIN/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
