@@ -324,6 +324,7 @@ jobs:
           cp -a /tmp/muuefi-odin/. out/odin/uefi-odin/
           python3 "$GITHUB_WORKSPACE/.github/scripts/fix_sheng664_release_sec.py"
           python3 "$GITHUB_WORKSPACE/.github/scripts/debug_nonfatal_assert_mask.py"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/extend_odin_tick_budget.py"
           UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin" --target DEBUG
 
       - name: Upload odin UEFI firmware
