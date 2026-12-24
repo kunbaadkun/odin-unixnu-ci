@@ -322,7 +322,7 @@ jobs:
           export PATH="$LLVM_BIN/bin:$LLD_BIN/bin:$PATH"
           mkdir -p out/odin/uefi-odin
           cp -a /tmp/muuefi-odin/. out/odin/uefi-odin/
-          UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin"
+          UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin" --target RELEASE
 
       - name: Upload odin UEFI firmware
         if: contains(inputs.steps, 'firmware')
@@ -330,8 +330,8 @@ jobs:
         with:
           name: odin-uefi-firmware
           path: |
-            uefi-odin/Build/odinPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
-            uefi-odin/Build/odinPkg/DEBUG_CLANGPDB/FV/**/*
+            uefi-odin/Build/odinPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd
+            uefi-odin/Build/odinPkg/RELEASE_CLANGPDB/FV/**/*
           if-no-files-found: error
 
       - name: Decode private odin vendor base DTB
