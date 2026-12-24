@@ -322,6 +322,7 @@ jobs:
           export PATH="$LLVM_BIN/bin:$LLD_BIN/bin:$PATH"
           mkdir -p out/odin/uefi-odin
           cp -a /tmp/muuefi-odin/. out/odin/uefi-odin/
+          python3 "$GITHUB_WORKSPACE/.github/scripts/fix_sheng664_release_sec.py"
           UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin" --target RELEASE
 
       - name: Upload odin UEFI firmware
