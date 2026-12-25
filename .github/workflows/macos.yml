@@ -326,6 +326,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.github/scripts/debug_nonfatal_assert_mask.py"
           python3 "$GITHUB_WORKSPACE/.github/scripts/extend_odin_tick_budget.py"
           python3 "$GITHUB_WORKSPACE/.github/scripts/reorder_envdxe_after_cpudxe.py"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/patch_envdxe_depex_cpuarch.py"
           UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin" --target DEBUG
 
       - name: Upload odin UEFI firmware
