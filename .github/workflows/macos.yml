@@ -328,6 +328,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.github/scripts/reorder_envdxe_after_cpudxe.py"
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch_envdxe_depex_cpuarch.py"
           python3 "$GITHUB_WORKSPACE/.github/scripts/move_envdxe_after_timerdxe.py"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/move_odinlog_before_envdxe.py"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/probe_cpuarch_in_odinlog.py"
           UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-odin" ./unixnu build firmware -D "$GITHUB_WORKSPACE/device" --uefi "$GITHUB_WORKSPACE/uefi-odin" --target DEBUG
 
       - name: Upload odin UEFI firmware
