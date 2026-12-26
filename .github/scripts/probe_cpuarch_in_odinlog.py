@@ -15,9 +15,6 @@ else:
         "  EFI_GUID    ProbeCpuArchGuid = { 0x26BACCB1, 0x6F42, 0x11D4, { 0xBC, 0xE7, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81 } };\n"
         "  ProbeStatus = gBS->LocateProtocol (&ProbeCpuArchGuid, NULL, &Probe);\n"
         "  DEBUG ((DEBUG_ERROR, \"ODINPROBE CpuArch=%r ptr=%p\\n\", ProbeStatus, Probe));\n"
-        "  if (ProbeStatus == EFI_SUCCESS) {\n"
-        "    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n"
-        "  }\n"
     )
     p.write_text(s.replace(anchor, probe, 1))
-    print("inserted OdinBringupLog probe: LocateProtocol(CpuArch) SUCCESS -> immediate ResetSystem (timing-encoded result)")
+    print("inserted OdinBringupLog probe: LocateProtocol(CpuArch) DEBUG only (CPUArch already proven Success)")
